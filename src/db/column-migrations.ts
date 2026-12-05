@@ -15,6 +15,11 @@ export const COLUMN_MIGRATIONS: ColumnMigration[] = [
     column: 'off_budget',
     ddl: 'ALTER TABLE entries ADD COLUMN off_budget INTEGER',
   },
+  {
+    table: 'recurrences',
+    column: 'paused',
+    ddl: 'ALTER TABLE recurrences ADD COLUMN paused INTEGER NOT NULL DEFAULT 0',
+  },
 ];
 
 // Apply each migration whose column is missing. `hasColumn` probes the live schema; `run` executes DDL.

@@ -10,6 +10,9 @@ import {
   addRule,
   updateRule,
   archiveRule,
+  pauseRule,
+  resumeRule,
+  listPageRules,
   markPosted,
   rewindRecurrences,
   postRecurringEntries,
@@ -312,5 +315,38 @@ describe('restoreRecurrencesFromCatalog', () => {
     const catId = await categoryIdFor(d, 'Streaming'); // already exists now → returns it, no dup
     const [rule] = await listRules(d);
     expect(rule.categoryId).toBe(catId);
+  });
+});
+
+describe('pause / resume', () => {
+  it('pauseRule hides a rule from listRules but not listPageRules', async () => {
+    const d = await db();
+    await addRule(d, netflix);
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    expect(await listRules(d)).toEqual([]);
+    expect(await listPageRules(d)).toMatchObject([{ name: 'Netflix', paused: 1 }]);
+  });
+
+  it('resumeRule re-anchors so the paused gap never posts', async () => {
+    const d = await db();
+    await addRule(d, { ...netflix, lastPosted: '2026-08-05' });
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    await resumeRule(d, row.id, '2026-12-03');
+    expect(await getRule(d, row.id)).toMatchObject({
+      paused: 0,
+      startDate: '2026-12-05',
+      startSeq: 3,
+      lastPosted: null,
+    });
+  });
+
+  it('listPageRules still hides archived rules', async () => {
+    const d = await db();
+    await addRule(d, netflix);
+    const [row] = await listRules(d);
+    await archiveRule(d, row.id);
+    expect(await listPageRules(d)).toEqual([]);
   });
 });

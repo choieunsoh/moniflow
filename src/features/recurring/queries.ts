@@ -6,19 +6,43 @@ import { accounts } from '@features/accounts/schema';
 import { categoryIdFor } from '@features/categories/queries';
 import { accountIdFor } from '@features/accounts/queries';
 import { recurrences, type Recurrence, type NewRecurrence } from './schema';
-import { nextOccurrence } from './schedule';
+import { nextOccurrence, resumeAnchor } from './schedule';
 import type { RuleCatalogRow } from '@features/settings/catalog';
 
 // Typed reads/writes for recurring rules. Column selections infer row types — no `as` casts.
 
-// Non-archived rules, oldest first, so the page's order is stable as rules are added.
+// The rules that POST: neither archived nor paused, oldest first. The sweep, Home/Records upcoming
+// bills and the Budgets fixed-cost ceiling all read through here, so filtering `paused` once keeps
+// every consumer honest — none of them filters it again.
 export async function listRules(db: Db): Promise<Recurrence[]> {
+  return await db
+    .select()
+    .from(recurrences)
+    .where(and(eq(recurrences.archived, 0), eq(recurrences.paused, 0)))
+    .orderBy(recurrences.id)
+    .all();
+}
+
+// What /recurring shows: every non-archived rule, paused included, so a paused rule can be resumed.
+export async function listPageRules(db: Db): Promise<Recurrence[]> {
   return await db
     .select()
     .from(recurrences)
     .where(eq(recurrences.archived, 0))
     .orderBy(recurrences.id)
     .all();
+}
+
+export async function pauseRule(db: Db, id: number): Promise<void> {
+  await db.update(recurrences).set({ paused: 1 }).where(eq(recurrences.id, id)).run();
+}
+
+// Resume re-anchors instead of clearing the flag alone: the pointer went stale while paused, and the
+// sweep would otherwise back-post every month the rule was off.
+export async function resumeRule(db: Db, id: number, todayIso: string): Promise<void> {
+  const rule = await getRule(db, id);
+  if (rule === undefined) return;
+  await updateRule(db, id, { paused: 0, ...resumeAnchor(rule, todayIso) });
 }
 
 export async function getRule(db: Db, id: number): Promise<Recurrence | undefined> {

@@ -37,7 +37,7 @@ const BOOTSTRAP_SQL = [
      day INTEGER NOT NULL, interval_months INTEGER NOT NULL DEFAULT 1, account_id INTEGER,
      category_id INTEGER, amount REAL NOT NULL, currency TEXT, rate REAL, total_count INTEGER,
      start_seq INTEGER NOT NULL DEFAULT 1, start_date TEXT NOT NULL, last_posted TEXT,
-     archived INTEGER NOT NULL DEFAULT 0)`,
+     archived INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS currencies (code TEXT PRIMARY KEY,
      off_budget INTEGER NOT NULL DEFAULT 0, sort_order INTEGER, archived INTEGER NOT NULL DEFAULT 0)`,
 ];

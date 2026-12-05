@@ -30,6 +30,9 @@ export const recurrences = sqliteTable('recurrences', {
   startDate: text('start_date').notNull(), // YYYY-MM-DD, the first due date (pre-clamped)
   lastPosted: text('last_posted'), // YYYY-MM-DD; null = never posted
   archived: integer('archived').notNull().default(0),
+  // 1 = switched off from /recurring: posts nothing and counts toward nothing until resumed. Unlike
+  // archived, it stays on the page. Resume re-anchors the schedule (schedule.ts resumeAnchor).
+  paused: integer('paused').notNull().default(0),
 });
 
 export type Recurrence = typeof recurrences.$inferSelect;
@@ -55,7 +58,8 @@ export async function ensureRecurrencesTable(db: Db): Promise<void> {
       start_seq INTEGER NOT NULL DEFAULT 1,
       start_date TEXT NOT NULL,
       last_posted TEXT,
-      archived INTEGER NOT NULL DEFAULT 0
+      archived INTEGER NOT NULL DEFAULT 0,
+      paused INTEGER NOT NULL DEFAULT 0
     )
   `);
 }

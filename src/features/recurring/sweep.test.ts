@@ -6,7 +6,7 @@ import { ensureSettingsTable } from '@features/settings/schema';
 import { setCardFeePct, setFxRates } from '@features/settings/queries';
 import { ensureRecurrencesTable, type NewRecurrence } from './schema';
 import { ensureCurrenciesTable } from '@features/currencies/schema';
-import { addRule, listRules, rewindRecurrences } from './queries';
+import { addRule, listRules, pauseRule, rewindRecurrences } from './queries';
 import { setCurrencyArchived } from '@features/currencies/queries';
 import { runSweep } from './sweep';
 
@@ -250,5 +250,16 @@ describe('runSweep', () => {
     expect(await runSweep(d, '2026-09-20')).toBe(2);
     const notes = (await d.select().from(entries).all()).map((r) => r.note);
     expect(notes).toEqual(['Fridge (4/12)', 'Fridge (5/12)', 'Fridge (6/12)']);
+  });
+});
+
+describe('runSweep — paused rules', () => {
+  it('skips a paused rule', async () => {
+    const d = await db();
+    await addRule(d, rent);
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    expect(await runSweep(d, '2026-09-15')).toBe(0);
+    expect(await d.select().from(entries).all()).toEqual([]);
   });
 });
