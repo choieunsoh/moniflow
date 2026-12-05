@@ -5,7 +5,7 @@ import { withDb } from '@shared/db-effect';
 import { useDataVersion } from '@shared/data-version';
 import { withFee } from '@features/entries/fx';
 import { getCardFeePct, getFxRates } from '@features/settings/queries';
-import { listRules } from './queries';
+import { listPageRules } from './queries';
 import { progressOf, type Progress } from './schedule';
 import type { Recurrence } from './schema';
 
@@ -26,9 +26,8 @@ function monthlyThbOf(rule: Recurrence, effectiveRates: Record<string, number>):
 }
 
 // The /recurring page's list + total, read once via the browser OPFS db after mount and refetched
-// whenever the data-version bumps (a write from the form or the sweep). Only `listRules` comes from
-// './queries' — category/account display names are resolved separately by useRecurringCatalog, so
-// this hook's test can mock './queries' down to that one function.
+// whenever the data-version bumps (a write from the form or the sweep). Paused rules are listed too
+// (listPageRules); category/account display names are resolved separately by useRecurringCatalog.
 export function useRecurring(): { ready: boolean; rules: RuleView[]; monthlyTotal: number } {
   const version = useDataVersion();
   const [ready, setReady] = useState(false);
@@ -39,7 +38,7 @@ export function useRecurring(): { ready: boolean; rules: RuleView[]; monthlyTota
     void withDb(async (db) => {
       setReady(false);
       const [rows, fxRates, cardFeePct] = await Promise.all([
-        listRules(db),
+        listPageRules(db),
         getFxRates(db),
         getCardFeePct(db),
       ]);
@@ -66,5 +65,7 @@ export function useRecurring(): { ready: boolean; rules: RuleView[]; monthlyTota
     };
   }, [version]);
 
-  return { ready, rules, monthlyTotal: rules.reduce((sum, r) => sum + r.monthlyThb, 0) };
+  // A paused rule is listed (so it can be resumed) but commits nothing per month.
+  const monthlyTotal = rules.reduce((sum, r) => (r.paused === 1 ? sum : sum + r.monthlyThb), 0);
+  return { ready, rules, monthlyTotal };
 }

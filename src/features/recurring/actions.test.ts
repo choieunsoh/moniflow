@@ -4,13 +4,14 @@ import type { Db } from '@db/client';
 import { ensureEntriesTable } from '@features/entries/schema';
 import { ensureRecurrencesTable, type NewRecurrence } from './schema';
 import { ensureCurrenciesTable } from '@features/currencies/schema';
-import { addRule, listRules } from './queries';
+import { addRule, getRule, listRules } from './queries';
+import { subscribeDataVersion } from '@shared/data-version';
 import { setCurrencyArchived } from '@features/currencies/queries';
 
 vi.mock('@db/browser', () => ({ getBrowserDb: vi.fn() }));
 
 import { getBrowserDb } from '@db/browser';
-import { editRuleAction } from './actions';
+import { editRuleAction, setRulePausedAction } from './actions';
 
 let db: Db;
 
@@ -88,5 +89,33 @@ describe('editRuleAction — archived currencies', () => {
     fd.set('currency', 'JPY'); // this rule was never JPY — a genuine switch, not a resubmission
 
     await expect(editRuleAction(fd)).rejects.toThrow('Choose a valid currency.');
+  });
+});
+
+describe('setRulePausedAction', () => {
+  it('pauses, then resumes with a fresh pointer, bumping the data version each time', async () => {
+    await addRule(db, {
+      name: 'Gym',
+      day: 5,
+      intervalMonths: 1,
+      accountId: 1,
+      categoryId: 1,
+      amount: 900,
+      currency: 'THB',
+      startDate: '2026-01-05',
+      lastPosted: '2026-02-05',
+    });
+    const [rule] = await listRules(db);
+    const onChange = vi.fn();
+    const unsubscribe = subscribeDataVersion(onChange);
+
+    await setRulePausedAction(rule.id, true);
+    expect(await getRule(db, rule.id)).toMatchObject({ paused: 1, lastPosted: '2026-02-05' });
+
+    await setRulePausedAction(rule.id, false);
+    expect(await getRule(db, rule.id)).toMatchObject({ paused: 0, startSeq: 3, lastPosted: null });
+
+    expect(onChange).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 });
