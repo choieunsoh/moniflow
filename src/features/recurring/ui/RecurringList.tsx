@@ -25,7 +25,14 @@ export type RecurringListProps = {
   iconSet: IconSet;
 };
 
-type Section = { key: string; label: string; rules: RuleView[]; total: number; unit: string };
+// total null = the section states no figure (Paused: mixed cadences, and it costs nothing).
+type Section = {
+  key: string;
+  label: string;
+  rules: RuleView[];
+  total: number | null;
+  unit: string;
+};
 
 // Split by cadence, the way Records splits by day: each section is a real bucket with its own total,
 // and a bucket with nothing in it doesn't render. Monthly leads because it is the common case.
@@ -34,14 +41,20 @@ type Section = { key: string; label: string; rules: RuleView[]; total: number; u
 // monthly contribution would sum tidily into the header — and would also tell you a ฿1,200/yr domain
 // renewal costs ฿100, which is false. The header is the one place a per-month roll-up belongs; a
 // section says what you actually pay and how often.
+//
+// Paused rules leave the cadence buckets for a Paused section of their own, last: they post nothing,
+// so they belong to neither committed total.
 function sectionsOf(rules: RuleView[]): Section[] {
-  const monthly = rules.filter((r) => r.intervalMonths !== 12);
-  const yearly = rules.filter((r) => r.intervalMonths === 12);
+  const active = rules.filter((r) => r.paused === 0);
+  const monthly = active.filter((r) => r.intervalMonths !== 12);
+  const yearly = active.filter((r) => r.intervalMonths === 12);
+  const paused = rules.filter((r) => r.paused === 1);
   // monthlyThb is amortised, so a yearly rule's own outlay is that × 12.
   const sum = (rs: RuleView[], factor: number) => rs.reduce((t, r) => t + r.monthlyThb * factor, 0);
   return [
     { key: 'monthly', label: 'Monthly', rules: monthly, total: sum(monthly, 1), unit: '/ mo' },
     { key: 'yearly', label: 'Yearly', rules: yearly, total: sum(yearly, 12), unit: '/ yr' },
+    { key: 'paused', label: 'Paused', rules: paused, total: null, unit: '' },
   ].filter((s) => s.rules.length > 0);
 }
 
@@ -52,6 +65,7 @@ function sectionsOf(rules: RuleView[]): Section[] {
 export function RecurringList({ rules, monthlyTotal, metaById, iconSet }: RecurringListProps) {
   const [archiving, setArchiving] = useState<RuleView | null>(null);
   const sections = sectionsOf(rules);
+  const activeCount = rules.filter((r) => r.paused === 0).length;
 
   if (rules.length === 0) {
     return (
@@ -77,7 +91,7 @@ export function RecurringList({ rules, monthlyTotal, metaById, iconSet }: Recurr
           unit instead, so no figure here has to be read twice. */}
       <div className="flex items-baseline justify-between px-1">
         <span className="text-sm" style={{ color: 'var(--color-muted)' }}>
-          {rules.length} {rules.length === 1 ? 'rule' : 'rules'}
+          {activeCount} {activeCount === 1 ? 'rule' : 'rules'}
         </span>
         <span className="flex items-baseline gap-1.5">
           <span className="tnum text-sm font-semibold">
@@ -101,14 +115,16 @@ export function RecurringList({ rules, monthlyTotal, metaById, iconSet }: Recurr
                 ({section.rules.length})
               </span>
             </div>
-            <span className="flex shrink-0 items-baseline gap-1">
-              <span className="tnum text-sm">
-                <Money>{formatBahtWhole(section.total)}</Money>
+            {section.total === null ? null : (
+              <span className="flex shrink-0 items-baseline gap-1">
+                <span className="tnum text-sm">
+                  <Money>{formatBahtWhole(section.total)}</Money>
+                </span>
+                <span className="text-xs" style={{ color: 'var(--color-muted)' }}>
+                  {section.unit}
+                </span>
               </span>
-              <span className="text-xs" style={{ color: 'var(--color-muted)' }}>
-                {section.unit}
-              </span>
-            </span>
+            )}
           </summary>
           <ul className="panel flex flex-col divide-y overflow-hidden">
             {section.rules.map((rule) => (
@@ -129,7 +145,7 @@ export function RecurringList({ rules, monthlyTotal, metaById, iconSet }: Recurr
       </Link>
 
       <p className="px-1 text-center text-xs" style={{ color: 'var(--color-faint)' }}>
-        Tap a rule to edit · swipe left to archive
+        Tap a rule to edit · untick to pause · swipe left to archive
       </p>
 
       <ConfirmDialog
