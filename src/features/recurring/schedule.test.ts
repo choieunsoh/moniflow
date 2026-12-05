@@ -9,6 +9,7 @@ import {
   progressOf,
   noteFor,
   nextOccurrence,
+  resumeAnchor,
   type Rule,
 } from './schedule';
 
@@ -254,5 +255,65 @@ describe('postsBetween', () => {
     expect(postsBetween(installment, '2026-07-20', '2026-12-31')).toEqual([
       { date: '2026-08-01', seq: 3 },
     ]);
+  });
+});
+
+describe('resumeAnchor', () => {
+  const posted: Rule = { ...netflix, lastPosted: '2026-08-05' };
+
+  it('skips the paused gap', () => {
+    const anchor = resumeAnchor(posted, '2026-12-03');
+    expect(anchor).toEqual({ startDate: '2026-12-05', startSeq: 3, lastPosted: null });
+    expect(duePosts({ ...posted, ...anchor }, '2026-12-05')).toEqual([
+      { date: '2026-12-05', seq: 3 },
+    ]);
+  });
+
+  it('never reposts a date already posted when resumed the same day', () => {
+    const anchor = resumeAnchor({ ...netflix, lastPosted: '2026-12-05' }, '2026-12-05');
+    expect(anchor.startDate).toBe('2027-01-05');
+  });
+
+  it('keeps installment numbering', () => {
+    const plan: Rule = {
+      ...netflix,
+      totalCount: 12,
+      startDate: '2026-01-05',
+      lastPosted: '2026-04-05',
+    };
+    const anchor = resumeAnchor(plan, '2026-09-10');
+    expect(anchor).toEqual({ startDate: '2026-10-05', startSeq: 5, lastPosted: null });
+    expect(progressOf({ ...plan, ...anchor })).toEqual({ paid: 4, total: 12, remaining: 8 });
+  });
+
+  it("keeps a yearly rule's renewal month", () => {
+    const domain: Rule = {
+      day: 18,
+      intervalMonths: 12,
+      startDate: '2025-03-18',
+      startSeq: 1,
+      totalCount: null,
+      lastPosted: '2025-03-18',
+    };
+    expect(resumeAnchor(domain, '2026-12-01').startDate).toBe('2027-03-18');
+  });
+
+  it('resumes a never-posted rule at its own next number', () => {
+    const anchor = resumeAnchor(
+      { ...netflix, startSeq: 4, startDate: '2026-05-05', lastPosted: null },
+      '2026-12-10',
+    );
+    expect(anchor).toEqual({ startDate: '2027-01-05', startSeq: 4, lastPosted: null });
+  });
+
+  it('leaves a finished installment finished', () => {
+    const done: Rule = {
+      ...netflix,
+      totalCount: 12,
+      startDate: '2026-01-05',
+      lastPosted: '2026-12-05',
+    };
+    const anchor = resumeAnchor(done, '2027-03-01');
+    expect(duePosts({ ...done, ...anchor }, '2028-01-01')).toEqual([]);
   });
 });

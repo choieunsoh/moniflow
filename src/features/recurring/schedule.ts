@@ -143,6 +143,24 @@ export function progressOf(rule: Rule): Progress {
   };
 }
 
+// Resuming a paused rule re-anchors its schedule rather than letting the sweep catch up from the
+// stale pointer — a subscription stopped for three months must not post three months on resume.
+// startSeq carries the payment number forward (paid 4/12 → next is 5/12), and lastPosted resets
+// because seq derives from it. The next date is strictly after lastPosted, so pausing and resuming
+// on a day that already posted never posts that day twice.
+export function resumeAnchor(
+  rule: Rule,
+  todayIso: string,
+): { startDate: string; startSeq: number; lastPosted: null } {
+  const month = rule.intervalMonths === 12 ? ymOf(rule.startDate)[1] : null;
+  let startDate = nextOccurrence(rule.day, month, todayIso, rule.intervalMonths);
+  while (rule.lastPosted !== null && startDate <= rule.lastPosted) {
+    const [y, m] = stepYM(...ymOf(startDate), rule.intervalMonths);
+    startDate = clampDay(y, m, rule.day);
+  }
+  return { startDate, startSeq: progressOf(rule).paid + 1, lastPosted: null };
+}
+
 // The posted entry's note. The installment counter is written into the note deliberately: it keeps
 // the `entries` table unchanged, so it shows in Records, search, and the CSV export for free.
 // Known ceiling: hand-editing that note re-syncs nothing.
