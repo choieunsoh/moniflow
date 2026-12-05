@@ -255,6 +255,26 @@ describe('getRuleCatalog', () => {
     });
     expect(await getRuleCatalog(d)).toEqual([]);
   });
+
+  it('marks a paused rule paused and leaves an active rule without the key', async () => {
+    const d = await db();
+    const categoryId = await categoryIdFor(d, 'Streaming');
+    const accountId = await accountIdFor(d, 'Visa');
+    const base = {
+      day: 5,
+      intervalMonths: 1,
+      categoryId,
+      accountId,
+      amount: 5,
+      currency: 'THB',
+      startDate: '2026-07-05',
+    };
+    await addRule(d, { ...base, name: 'Gym', paused: 1 });
+    await addRule(d, { ...base, name: 'Phone' });
+    const [gym, phone] = await getRuleCatalog(d);
+    expect(gym).toMatchObject({ name: 'Gym', paused: true });
+    expect(phone).not.toHaveProperty('paused');
+  });
 });
 
 describe('restoreRecurrencesFromCatalog', () => {
@@ -270,6 +290,20 @@ describe('restoreRecurrencesFromCatalog', () => {
     month: null,
     totalCount: null,
   };
+
+  it('restores a paused rule paused, and a row without the key active', async () => {
+    const d = await db();
+    await restoreRecurrencesFromCatalog(
+      d,
+      [{ ...netflix, name: 'Gym', paused: true }, netflix],
+      '2026-07-20',
+    );
+    const rows = await listPageRules(d);
+    expect(rows).toMatchObject([
+      { name: 'Gym', paused: 1 },
+      { name: 'Netflix', paused: 0 },
+    ]);
+  });
 
   it('inserts a fresh rule: pointer null, startSeq 1, startDate next occurrence, ids resolved', async () => {
     const d = await db();

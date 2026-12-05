@@ -75,6 +75,26 @@ describe('catalog v2 with recurrences', () => {
     });
   });
 
+  it('round-trips a paused rule', () => {
+    const data = {
+      version: 2 as const,
+      categories: [],
+      accounts: [],
+      recurrences: [{ ...sampleRule, paused: true }],
+    };
+    expect(parseCatalogJson(serializeCatalogJson(data))).toEqual(data);
+  });
+
+  it('rejects a rule whose paused flag is not a boolean', () => {
+    const bad = JSON.stringify({
+      version: 2,
+      categories: [],
+      accounts: [],
+      recurrences: [{ ...sampleRule, paused: 'yes' }],
+    });
+    expect(parseCatalogJson(bad)).toBeNull();
+  });
+
   it('rejects the whole file when a rule row is malformed', () => {
     const bad = JSON.stringify({
       version: 2,

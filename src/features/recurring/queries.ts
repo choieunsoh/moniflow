@@ -145,7 +145,7 @@ export async function postRecurringEntries(db: Db, rows: PostRow[]): Promise<voi
     .run();
 }
 
-// Active rules as catalog rows: category/account by NAME (innerJoin — a rule always has both; the
+// Non-archived rules (paused ones flagged) as catalog rows: category/account by NAME (innerJoin — a rule always has both; the
 // delete guards keep them from being removed while referenced), and a yearly rule's renewal month
 // derived from its startDate. Drops the runtime pointer/startDate/startSeq — the backup carries the
 // definition, not the progress.
@@ -162,6 +162,7 @@ export async function getRuleCatalog(db: Db): Promise<RuleCatalogRow[]> {
       intervalMonths: recurrences.intervalMonths,
       totalCount: recurrences.totalCount,
       startDate: recurrences.startDate,
+      paused: recurrences.paused,
     })
     .from(recurrences)
     .innerJoin(categories, eq(recurrences.categoryId, categories.id))
@@ -169,9 +170,10 @@ export async function getRuleCatalog(db: Db): Promise<RuleCatalogRow[]> {
     .where(eq(recurrences.archived, 0))
     .orderBy(recurrences.id)
     .all();
-  return rows.map(({ startDate, ...rest }) => ({
+  return rows.map(({ startDate, paused, ...rest }) => ({
     ...rest,
     month: rest.intervalMonths === 12 ? Number(startDate.split('-')[1]) : null,
+    ...(paused === 1 ? { paused: true } : {}),
   }));
 }
 
@@ -206,6 +208,7 @@ export async function restoreRecurrencesFromCatalog(
       totalCount: row.totalCount,
       startSeq: 1,
       startDate: nextOccurrence(row.day, row.month, todayIso, row.intervalMonths),
+      paused: row.paused === true ? 1 : 0,
     });
   }
 }

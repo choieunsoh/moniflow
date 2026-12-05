@@ -34,6 +34,9 @@ export type RuleCatalogRow = {
   intervalMonths: number; // 1 monthly, 12 yearly
   month: number | null; // 1–12 for a yearly rule's renewal month; null for monthly
   totalCount: number | null; // installment length, or null for a subscription
+  // Written only when true; absent = active, so every older file restores its rules active. Carried
+  // so a restore never silently restarts a subscription the user had stopped.
+  paused?: boolean;
 };
 // A budget for backup: keyed by category NAME (resolved to category_id on import), or null for the
 // whole-cycle total row. Amount is the positive monthly limit.
@@ -141,7 +144,8 @@ function isRuleRow(v: unknown): v is RuleCatalogRow {
     // A yearly rule needs its renewal month; a monthly one ignores it.
     (v.intervalMonths === 12 ? isIntIn(v.month, 1, 12) : isNumOrNull(v.month)) &&
     'totalCount' in v &&
-    (v.totalCount === null || isIntIn(v.totalCount, 1, Number.MAX_SAFE_INTEGER))
+    (v.totalCount === null || isIntIn(v.totalCount, 1, Number.MAX_SAFE_INTEGER)) &&
+    (!('paused' in v) || typeof v.paused === 'boolean')
   );
 }
 
