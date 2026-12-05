@@ -376,6 +376,37 @@ describe('pause / resume', () => {
     });
   });
 
+  it('resuming a finished installment leaves its schedule alone', async () => {
+    const d = await db();
+    await addRule(d, {
+      ...netflix,
+      totalCount: 12,
+      startDate: '2026-01-05',
+      lastPosted: '2026-12-05',
+    });
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    await resumeRule(d, row.id, '2027-02-01');
+    expect(await getRule(d, row.id)).toMatchObject({
+      paused: 0,
+      startSeq: 1,
+      startDate: '2026-01-05',
+      lastPosted: '2026-12-05',
+    });
+  });
+
+  it('resumeRule on a rule that is not paused changes nothing', async () => {
+    const d = await db();
+    await addRule(d, { ...netflix, lastPosted: '2026-08-05' });
+    const [row] = await listRules(d);
+    await resumeRule(d, row.id, '2026-12-03');
+    expect(await getRule(d, row.id)).toMatchObject({
+      startDate: '2026-07-05',
+      startSeq: 1,
+      lastPosted: '2026-08-05',
+    });
+  });
+
   it('listPageRules still hides archived rules', async () => {
     const d = await db();
     await addRule(d, netflix);

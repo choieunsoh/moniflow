@@ -6,7 +6,7 @@ import { accounts } from '@features/accounts/schema';
 import { categoryIdFor } from '@features/categories/queries';
 import { accountIdFor } from '@features/accounts/queries';
 import { recurrences, type Recurrence, type NewRecurrence } from './schema';
-import { nextOccurrence, resumeAnchor } from './schedule';
+import { maxPosts, nextOccurrence, paidCount, resumeAnchor } from './schedule';
 import type { RuleCatalogRow } from '@features/settings/catalog';
 
 // Typed reads/writes for recurring rules. Column selections infer row types — no `as` casts.
@@ -39,10 +39,23 @@ export async function pauseRule(db: Db, id: number): Promise<void> {
 
 // Resume re-anchors instead of clearing the flag alone: the pointer went stale while paused, and the
 // sweep would otherwise back-post every month the rule was off.
+//
+// Only a paused rule re-anchors: a stray resume on an active one (a stale list, a double tap) would
+// otherwise drop posts it still owes. A finished installment only un-pauses — re-anchoring would set
+// startSeq past totalCount, which the edit form rejects and whose "fix" reposts the last payment.
+//
+// ponytail: a resume racing an in-flight app-open sweep (slow FX fetch) can read the pointer before
+// markPosted lands and repost that date; narrow window, guard with a sweep lock if it ever bites.
 export async function resumeRule(db: Db, id: number, todayIso: string): Promise<void> {
   const rule = await getRule(db, id);
-  if (rule === undefined) return;
-  await updateRule(db, id, { paused: 0, ...resumeAnchor(rule, todayIso) });
+  if (rule === undefined || rule.paused === 0) return;
+  const cap = maxPosts(rule);
+  const finished = cap !== null && paidCount(rule) >= cap;
+  await updateRule(
+    db,
+    id,
+    finished ? { paused: 0 } : { paused: 0, ...resumeAnchor(rule, todayIso) },
+  );
 }
 
 export async function getRule(db: Db, id: number): Promise<Recurrence | undefined> {
