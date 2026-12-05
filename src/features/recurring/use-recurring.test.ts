@@ -4,7 +4,7 @@ import { makeNodeProxyDb } from '@db/client';
 import { ensureSettingsTable } from '@features/settings/schema';
 import { setCardFeePct, setFxRates } from '@features/settings/queries';
 import { ensureRecurrencesTable } from './schema';
-import { addRule } from './queries';
+import { addRule, listRules, pauseRule } from './queries';
 import type { NewRecurrence } from './schema';
 
 // Seeds a REAL in-memory db and mocks only @db/browser — the style use-budgets-page.test.ts
@@ -44,6 +44,19 @@ describe('useRecurring', () => {
     expect(result.current.ready).toBe(false);
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(result.current.rules).toHaveLength(1);
+  });
+
+  it('lists a paused rule but leaves it out of monthlyTotal', async () => {
+    const db = await getBrowserDb();
+    await addRule(db, rent);
+    await addRule(db, { ...rent, name: 'Gym', amount: 500 });
+    const [, gym] = await listRules(db);
+    await pauseRule(db, gym.id);
+
+    const { result } = renderHook(() => useRecurring());
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.rules).toHaveLength(2);
+    expect(result.current.monthlyTotal).toBe(15000);
   });
 
   it('attaches installment progress', async () => {

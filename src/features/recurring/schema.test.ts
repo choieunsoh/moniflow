@@ -44,6 +44,7 @@ describe('recurrences table', () => {
       startDate: '2026-07-05',
       lastPosted: null,
       archived: 0,
+      paused: 0,
     });
   });
 

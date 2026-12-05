@@ -6,19 +6,56 @@ import { accounts } from '@features/accounts/schema';
 import { categoryIdFor } from '@features/categories/queries';
 import { accountIdFor } from '@features/accounts/queries';
 import { recurrences, type Recurrence, type NewRecurrence } from './schema';
-import { nextOccurrence } from './schedule';
+import { maxPosts, nextOccurrence, paidCount, resumeAnchor } from './schedule';
 import type { RuleCatalogRow } from '@features/settings/catalog';
 
 // Typed reads/writes for recurring rules. Column selections infer row types — no `as` casts.
 
-// Non-archived rules, oldest first, so the page's order is stable as rules are added.
+// The rules that POST: neither archived nor paused, oldest first. The sweep, Home/Records upcoming
+// bills and the Budgets fixed-cost ceiling all read through here, so filtering `paused` once keeps
+// every consumer honest — none of them filters it again.
 export async function listRules(db: Db): Promise<Recurrence[]> {
+  return await db
+    .select()
+    .from(recurrences)
+    .where(and(eq(recurrences.archived, 0), eq(recurrences.paused, 0)))
+    .orderBy(recurrences.id)
+    .all();
+}
+
+// What /recurring shows: every non-archived rule, paused included, so a paused rule can be resumed.
+export async function listPageRules(db: Db): Promise<Recurrence[]> {
   return await db
     .select()
     .from(recurrences)
     .where(eq(recurrences.archived, 0))
     .orderBy(recurrences.id)
     .all();
+}
+
+export async function pauseRule(db: Db, id: number): Promise<void> {
+  await db.update(recurrences).set({ paused: 1 }).where(eq(recurrences.id, id)).run();
+}
+
+// Resume re-anchors instead of clearing the flag alone: the pointer went stale while paused, and the
+// sweep would otherwise back-post every month the rule was off.
+//
+// Only a paused rule re-anchors: a stray resume on an active one (a stale list, a double tap) would
+// otherwise drop posts it still owes. A finished installment only un-pauses — re-anchoring would set
+// startSeq past totalCount, which the edit form rejects and whose "fix" reposts the last payment.
+//
+// ponytail: a resume racing an in-flight app-open sweep (slow FX fetch) can read the pointer before
+// markPosted lands and repost that date; narrow window, guard with a sweep lock if it ever bites.
+export async function resumeRule(db: Db, id: number, todayIso: string): Promise<void> {
+  const rule = await getRule(db, id);
+  if (rule === undefined || rule.paused === 0) return;
+  const cap = maxPosts(rule);
+  const finished = cap !== null && paidCount(rule) >= cap;
+  await updateRule(
+    db,
+    id,
+    finished ? { paused: 0 } : { paused: 0, ...resumeAnchor(rule, todayIso) },
+  );
 }
 
 export async function getRule(db: Db, id: number): Promise<Recurrence | undefined> {
@@ -121,7 +158,7 @@ export async function postRecurringEntries(db: Db, rows: PostRow[]): Promise<voi
     .run();
 }
 
-// Active rules as catalog rows: category/account by NAME (innerJoin — a rule always has both; the
+// Non-archived rules (paused ones flagged) as catalog rows: category/account by NAME (innerJoin — a rule always has both; the
 // delete guards keep them from being removed while referenced), and a yearly rule's renewal month
 // derived from its startDate. Drops the runtime pointer/startDate/startSeq — the backup carries the
 // definition, not the progress.
@@ -138,6 +175,7 @@ export async function getRuleCatalog(db: Db): Promise<RuleCatalogRow[]> {
       intervalMonths: recurrences.intervalMonths,
       totalCount: recurrences.totalCount,
       startDate: recurrences.startDate,
+      paused: recurrences.paused,
     })
     .from(recurrences)
     .innerJoin(categories, eq(recurrences.categoryId, categories.id))
@@ -145,9 +183,10 @@ export async function getRuleCatalog(db: Db): Promise<RuleCatalogRow[]> {
     .where(eq(recurrences.archived, 0))
     .orderBy(recurrences.id)
     .all();
-  return rows.map(({ startDate, ...rest }) => ({
+  return rows.map(({ startDate, paused, ...rest }) => ({
     ...rest,
     month: rest.intervalMonths === 12 ? Number(startDate.split('-')[1]) : null,
+    ...(paused === 1 ? { paused: true } : {}),
   }));
 }
 
@@ -182,6 +221,7 @@ export async function restoreRecurrencesFromCatalog(
       totalCount: row.totalCount,
       startSeq: 1,
       startDate: nextOccurrence(row.day, row.month, todayIso, row.intervalMonths),
+      paused: row.paused === true ? 1 : 0,
     });
   }
 }

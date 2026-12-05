@@ -6,6 +6,8 @@ import type { PointerEvent } from 'react';
 import { useRef, useState } from 'react';
 import { formatBaht, formatCurrency } from '@shared/money';
 import { Money } from '@shared/ui/Money';
+import { withSaveToast } from '@shared/ui/with-save-toast';
+import { setRulePausedAction } from '../actions';
 import { resolveSwipe, type SwipeSide } from '@features/entries/swipe';
 import { CategoryIcon } from '@features/categories/ui/CategoryIcon';
 import { FALLBACK_EMOJI } from '@features/categories/queries';
@@ -113,6 +115,11 @@ export function RuleRow({
   // says "Yearly", so "18th" alone wouldn't tell you 18th of WHICH month. The month is the anchor's,
   // read from startDate (YYYY-MM-DD), the same source the edit chip uses.
   const isYearly = rule.intervalMonths === 12;
+  // A paused rule's content dims; the checkbox stays at full strength because it is the way back.
+  // Opacity goes on the content, never the foreground itself — that layer must stay opaque to hide the
+  // swipe actions behind it.
+  const isPaused = rule.paused === 1;
+  const dim = isPaused ? 'opacity-60' : '';
   const scheduleLabel = isYearly
     ? `${monthName(Number(rule.startDate.split('-')[1]))} ${ordinal(rule.day)}`
     : ordinal(rule.day);
@@ -170,7 +177,7 @@ export function RuleRow({
         }}
       >
         <div className="flex items-center justify-between gap-3">
-          <span className="flex min-w-0 items-center gap-2">
+          <span className={`flex min-w-0 items-center gap-2 ${dim}`}>
             <CategoryIcon
               emoji={meta?.categoryEmoji ?? FALLBACK_EMOJI}
               name={meta?.categoryName ?? ''}
@@ -183,7 +190,7 @@ export function RuleRow({
             <span className="chip tnum shrink-0">{scheduleLabel}</span>
           </span>
           {isForeign ? (
-            <span className="flex shrink-0 flex-col items-end">
+            <span className={`ml-auto flex shrink-0 flex-col items-end ${dim}`}>
               {/* formatCurrency, not formatForeign: a rule's amount is the figure you KEYED, so it
                   states its cents ($9.99). formatForeign rounds to whole, which is right for a trip's
                   rolled-up total and wrong for a price — it would quote this subscription at $10. */}
@@ -214,12 +221,31 @@ export function RuleRow({
             </span>
           ) : (
             <span
-              className="tnum shrink-0 font-medium whitespace-nowrap"
+              className={`tnum ml-auto shrink-0 font-medium whitespace-nowrap ${dim}`}
               style={{ color: 'var(--color-text)' }}
             >
               <Money>{formatBaht(rule.amount)}</Money>
             </span>
           )}
+          {/* Active toggle. Its pointerdown stops here so the row's tap-to-edit / swipe gesture never
+              starts from it — a tap on the box toggles and does nothing else. */}
+          <label
+            className="tap -my-3 -mr-2 flex min-w-11 shrink-0 items-center justify-center"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <input
+              type="checkbox"
+              checked={!isPaused}
+              aria-label={`Active: ${rule.name}`}
+              onChange={(e) => {
+                const pause = !e.currentTarget.checked;
+                void withSaveToast(setRulePausedAction, pause ? 'Rule paused' : 'Rule resumed')(
+                  rule.id,
+                  pause,
+                );
+              }}
+            />
+          </label>
         </div>
         {/* Second line: the category this rule posts to, then an installment's progress when there is
             one. The category is the icon's name spelled out — the marker gives the colour at a glance,
@@ -227,7 +253,7 @@ export function RuleRow({
             header's and the chip's jobs, so they stay off this line, per SwipeRow's
             drop-what-the-header-said rule. */}
         {categoryName || progress.total !== null ? (
-          <div className="truncate text-sm" style={{ color: 'var(--color-muted)' }}>
+          <div className={`truncate text-sm ${dim}`} style={{ color: 'var(--color-muted)' }}>
             {categoryName}
             {categoryName && progress.total !== null ? ' · ' : ''}
             {progress.total !== null ? (

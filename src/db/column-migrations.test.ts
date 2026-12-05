@@ -14,15 +14,17 @@ function hasColumnOf(db: Database.Database): (table: string, column: string) => 
 }
 
 describe('applyColumnMigrations', () => {
-  it('adds off_budget to an old-schema categories/entries db', () => {
+  it('adds the missing columns to an old-schema db', () => {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT)');
     db.exec('CREATE TABLE entries (id INTEGER PRIMARY KEY, amount REAL)');
+    db.exec('CREATE TABLE recurrences (id INTEGER PRIMARY KEY, name TEXT)');
 
     applyColumnMigrations(hasColumnOf(db), (ddl) => db.exec(ddl));
 
     expect(hasColumnOf(db)('categories', 'off_budget')).toBe(true);
     expect(hasColumnOf(db)('entries', 'off_budget')).toBe(true);
+    expect(hasColumnOf(db)('recurrences', 'paused')).toBe(true);
 
     // The column is actually usable, not just present.
     db.exec("INSERT INTO categories (name, off_budget) VALUES ('Fees', 1)");
@@ -34,6 +36,7 @@ describe('applyColumnMigrations', () => {
     const db = new Database(':memory:');
     db.exec('CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT)');
     db.exec('CREATE TABLE entries (id INTEGER PRIMARY KEY, amount REAL)');
+    db.exec('CREATE TABLE recurrences (id INTEGER PRIMARY KEY, name TEXT)');
 
     applyColumnMigrations(hasColumnOf(db), (ddl) => db.exec(ddl));
     expect(() => applyColumnMigrations(hasColumnOf(db), (ddl) => db.exec(ddl))).not.toThrow();
@@ -45,6 +48,9 @@ describe('applyColumnMigrations', () => {
       'CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT, off_budget INTEGER NOT NULL DEFAULT 0)',
     );
     db.exec('CREATE TABLE entries (id INTEGER PRIMARY KEY, amount REAL, off_budget INTEGER)');
+    db.exec(
+      'CREATE TABLE recurrences (id INTEGER PRIMARY KEY, name TEXT, paused INTEGER NOT NULL DEFAULT 0)',
+    );
 
     let runCount = 0;
     applyColumnMigrations(hasColumnOf(db), () => {

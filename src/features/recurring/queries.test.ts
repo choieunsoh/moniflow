@@ -10,6 +10,9 @@ import {
   addRule,
   updateRule,
   archiveRule,
+  pauseRule,
+  resumeRule,
+  listPageRules,
   markPosted,
   rewindRecurrences,
   postRecurringEntries,
@@ -252,6 +255,26 @@ describe('getRuleCatalog', () => {
     });
     expect(await getRuleCatalog(d)).toEqual([]);
   });
+
+  it('marks a paused rule paused and leaves an active rule without the key', async () => {
+    const d = await db();
+    const categoryId = await categoryIdFor(d, 'Streaming');
+    const accountId = await accountIdFor(d, 'Visa');
+    const base = {
+      day: 5,
+      intervalMonths: 1,
+      categoryId,
+      accountId,
+      amount: 5,
+      currency: 'THB',
+      startDate: '2026-07-05',
+    };
+    await addRule(d, { ...base, name: 'Gym', paused: 1 });
+    await addRule(d, { ...base, name: 'Phone' });
+    const [gym, phone] = await getRuleCatalog(d);
+    expect(gym).toMatchObject({ name: 'Gym', paused: true });
+    expect(phone).not.toHaveProperty('paused');
+  });
 });
 
 describe('restoreRecurrencesFromCatalog', () => {
@@ -267,6 +290,20 @@ describe('restoreRecurrencesFromCatalog', () => {
     month: null,
     totalCount: null,
   };
+
+  it('restores a paused rule paused, and a row without the key active', async () => {
+    const d = await db();
+    await restoreRecurrencesFromCatalog(
+      d,
+      [{ ...netflix, name: 'Gym', paused: true }, netflix],
+      '2026-07-20',
+    );
+    const rows = await listPageRules(d);
+    expect(rows).toMatchObject([
+      { name: 'Gym', paused: 1 },
+      { name: 'Netflix', paused: 0 },
+    ]);
+  });
 
   it('inserts a fresh rule: pointer null, startSeq 1, startDate next occurrence, ids resolved', async () => {
     const d = await db();
@@ -312,5 +349,69 @@ describe('restoreRecurrencesFromCatalog', () => {
     const catId = await categoryIdFor(d, 'Streaming'); // already exists now → returns it, no dup
     const [rule] = await listRules(d);
     expect(rule.categoryId).toBe(catId);
+  });
+});
+
+describe('pause / resume', () => {
+  it('pauseRule hides a rule from listRules but not listPageRules', async () => {
+    const d = await db();
+    await addRule(d, netflix);
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    expect(await listRules(d)).toEqual([]);
+    expect(await listPageRules(d)).toMatchObject([{ name: 'Netflix', paused: 1 }]);
+  });
+
+  it('resumeRule re-anchors so the paused gap never posts', async () => {
+    const d = await db();
+    await addRule(d, { ...netflix, lastPosted: '2026-08-05' });
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    await resumeRule(d, row.id, '2026-12-03');
+    expect(await getRule(d, row.id)).toMatchObject({
+      paused: 0,
+      startDate: '2026-12-05',
+      startSeq: 3,
+      lastPosted: null,
+    });
+  });
+
+  it('resuming a finished installment leaves its schedule alone', async () => {
+    const d = await db();
+    await addRule(d, {
+      ...netflix,
+      totalCount: 12,
+      startDate: '2026-01-05',
+      lastPosted: '2026-12-05',
+    });
+    const [row] = await listRules(d);
+    await pauseRule(d, row.id);
+    await resumeRule(d, row.id, '2027-02-01');
+    expect(await getRule(d, row.id)).toMatchObject({
+      paused: 0,
+      startSeq: 1,
+      startDate: '2026-01-05',
+      lastPosted: '2026-12-05',
+    });
+  });
+
+  it('resumeRule on a rule that is not paused changes nothing', async () => {
+    const d = await db();
+    await addRule(d, { ...netflix, lastPosted: '2026-08-05' });
+    const [row] = await listRules(d);
+    await resumeRule(d, row.id, '2026-12-03');
+    expect(await getRule(d, row.id)).toMatchObject({
+      startDate: '2026-07-05',
+      startSeq: 1,
+      lastPosted: '2026-08-05',
+    });
+  });
+
+  it('listPageRules still hides archived rules', async () => {
+    const d = await db();
+    await addRule(d, netflix);
+    const [row] = await listRules(d);
+    await archiveRule(d, row.id);
+    expect(await listPageRules(d)).toEqual([]);
   });
 });

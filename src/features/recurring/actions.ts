@@ -5,7 +5,7 @@ import { accountIdFor } from '@features/accounts/queries';
 import { bumpDataVersion } from '@shared/data-version';
 import { todayIso } from '@shared/date';
 import { parseRuleForm, type RuleInput } from './rule-form';
-import { addRule, updateRule, archiveRule, getRule } from './queries';
+import { addRule, updateRule, archiveRule, getRule, pauseRule, resumeRule } from './queries';
 import type { NewRecurrence } from './schema';
 import { getCurrencyCodes } from '@features/currencies/queries';
 
@@ -65,5 +65,14 @@ export async function archiveRuleAction(formData: FormData): Promise<void> {
   const id = Number(formData.get('id'));
   const db = await getBrowserDb();
   await archiveRule(db, id);
+  bumpDataVersion();
+}
+
+// The /recurring row checkbox. Typed args, like setCategoryOffBudgetAction — there is no form here.
+// Resuming re-anchors from today, so the months the rule was paused never back-post.
+export async function setRulePausedAction(id: number, paused: boolean): Promise<void> {
+  const db = await getBrowserDb();
+  if (paused) await pauseRule(db, id);
+  else await resumeRule(db, id, todayIso());
   bumpDataVersion();
 }
